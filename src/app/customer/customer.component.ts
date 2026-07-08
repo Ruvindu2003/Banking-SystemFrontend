@@ -1,32 +1,11 @@
-import { Component, ChangeDetectionStrategy, signal, computed, inject } from '@angular/core';
+import { Component, ChangeDetectionStrategy, signal, computed, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ThemeService } from '../services/theme.service';
 import { LiveStatusService } from '../services/live-status.service';
 import { LiveStatusBarComponent } from '../shared/live-status-bar/live-status-bar.component';
-
-interface SavingsGoal {
-  name: string;
-  current: number;
-  target: number;
-  color: string;
-}
-
-interface ClientTransaction {
-  id: string;
-  name: string;
-  category: string;
-  amount: number;
-  date: Date;
-  status: 'Complete' | 'Pending' | 'Flagged';
-}
-
-interface ChatMessage {
-  sender: 'client' | 'advisor';
-  text: string;
-  time: Date;
-}
+import { CustomerService, SavingsGoal, ClientTransaction, ChatMessage } from '../services/customer.service';
 
 @Component({
   selector: 'app-customer',
@@ -36,24 +15,25 @@ interface ChatMessage {
   styleUrls: ['./customer.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class CustomerComponent {
+export class CustomerComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly router = inject(Router);
+  private readonly customerService = inject(CustomerService);
   protected readonly theme = inject(ThemeService);
   protected readonly live = inject(LiveStatusService);
   protected readonly Date = Date;
 
   // Profile Information Signals
-  userName = signal('Alice Smith');
-  userRole = signal('Premium Client');
-  userEmail = signal('client@wealthsync.com');
-  accountNumber = signal('WS-ACC-99203');
+  userName = signal('Loading...');
+  userRole = signal('Client');
+  userEmail = signal('');
+  accountNumber = signal('');
   
   // Financial Signals
-  balance = signal(425000.00);
-  creditLimit = signal(50000.00);
-  creditUsed = signal(1254.80);
-  monthlyInvestments = signal(8540.00);
+  balance = signal(0);
+  creditLimit = signal(0);
+  creditUsed = signal(0);
+  monthlyInvestments = signal(0);
 
   // Card Customization Signals
   isCardFlipped = signal(false);
@@ -61,19 +41,10 @@ export class CustomerComponent {
   cardType = signal<'credit' | 'debit'>('credit');
 
   // Goals
-  goals = signal<SavingsGoal[]>([
-    { name: 'Swiss Chalet Fund', current: 154000, target: 250000, color: 'bg-primary' },
-    { name: 'Venture Capital Allocation', current: 85000, target: 100000, color: 'bg-accent' },
-    { name: 'Tesla Roadster II Deposit', current: 35000, target: 50000, color: 'bg-blue-500' }
-  ]);
+  goals = signal<SavingsGoal[]>([]);
 
   // Transactions
-  transactions = signal<ClientTransaction[]>([
-    { id: 'TX-901', name: 'J.P. Sterling Investment', category: 'Investment', amount: -25000.00, date: new Date(Date.now() - 3600000 * 2), status: 'Complete' },
-    { id: 'TX-902', name: 'Dividend Payout US30', category: 'Income', amount: 4890.50, date: new Date(Date.now() - 3600000 * 24), status: 'Complete' },
-    { id: 'TX-903', name: 'Private Jet Charter Co', category: 'Travel', amount: -8500.00, date: new Date(Date.now() - 3600000 * 48), status: 'Complete' },
-    { id: 'TX-904', name: 'Bespoke Tailoring London', category: 'Shopping', amount: -2450.00, date: new Date(Date.now() - 3600000 * 72), status: 'Complete' }
-  ]);
+  transactions = signal<ClientTransaction[]>([]);
 
   // Advanced Filtering Signals
   searchQuery = signal('');
@@ -93,7 +64,7 @@ export class CustomerComponent {
     });
 
     if (sort === 'date') {
-      list = [...list].sort((a, b) => b.date.getTime() - a.date.getTime());
+      list = [...list].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     } else if (sort === 'amount-desc') {
       list = [...list].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
     } else if (sort === 'amount-asc') {
@@ -109,9 +80,7 @@ export class CustomerComponent {
   emailAlerts = signal(false);
 
   // Advisor Live Chat Signal
-  chatMessages = signal<ChatMessage[]>([
-    { sender: 'advisor', text: 'Hello! I am Sarah, your dedicated private wealth advisor. How can I help you manage your assets today?', time: new Date(Date.now() - 3600000 * 3) }
-  ]);
+  chatMessages = signal<ChatMessage[]>([]);
 
   // Toast System
   toasts = signal<{ id: number; message: string; type: 'success' | 'info' | 'error' | 'warning' }[]>([]);
@@ -177,39 +146,51 @@ export class CustomerComponent {
     return Math.max(0, this.totalPayback() - P);
   });
 
-  constructor() {
-    // Load Client details from LocalStorage if they exist
+  ngOnInit(): void {
+    this.refreshData();
+
+    // Sync active theme configuration from admin settings if saved
     if (typeof window !== 'undefined') {
-      const email = localStorage.getItem('ws_user_email');
-      const role = localStorage.getItem('ws_user_role');
-      const name = localStorage.getItem('ws_user_name');
-      const savedBalance = localStorage.getItem('ws_client_balance');
-
-      if (email) {
-        this.userEmail.set(email);
-        this.profileForm.get('editEmail')?.setValue(email);
-      }
-      if (role) this.userRole.set(role);
-      if (name) {
-        this.userName.set(name);
-        this.profileForm.get('editName')?.setValue(name);
-      }
-      
-      if (savedBalance) {
-        this.balance.set(Number(savedBalance));
-      } else {
-        const defaultBal = role === 'Premium Client' ? 425000.00 : 12500.00;
-        this.balance.set(defaultBal);
-        localStorage.setItem('ws_client_balance', String(defaultBal));
-      }
-
-      // Sync active theme configuration from admin settings if saved
       const savedTheme = localStorage.getItem('ws_admin_theme');
       if (savedTheme && ['emerald', 'sapphire', 'amethyst', 'carbon'].includes(savedTheme)) {
         this.cardColorTheme.set(savedTheme as 'emerald' | 'sapphire' | 'amethyst' | 'carbon');
         this.theme.setTheme(savedTheme as 'emerald' | 'sapphire' | 'amethyst' | 'carbon');
       }
     }
+  }
+
+  refreshData(): void {
+    this.customerService.getProfile().subscribe({
+      next: (profile) => {
+        this.userName.set(profile.name);
+        this.userRole.set(profile.role);
+        this.userEmail.set(profile.email);
+        this.accountNumber.set(profile.accountNumber);
+        this.balance.set(profile.balance);
+        this.creditLimit.set(profile.creditLimit);
+        this.creditUsed.set(profile.creditUsed);
+        this.monthlyInvestments.set(profile.monthlyInvestments);
+
+        this.profileForm.get('editName')?.setValue(profile.name);
+        this.profileForm.get('editEmail')?.setValue(profile.email);
+      },
+      error: () => this.addToast('Failed to load profile details', 'error')
+    });
+
+    this.customerService.getGoals().subscribe({
+      next: (goals) => this.goals.set(goals),
+      error: () => this.addToast('Failed to load savings goals', 'error')
+    });
+
+    this.customerService.getTransactions().subscribe({
+      next: (txs) => this.transactions.set(txs),
+      error: () => this.addToast('Failed to load transaction history', 'error')
+    });
+
+    this.customerService.getChatMessages().subscribe({
+      next: (msgs) => this.chatMessages.set(msgs),
+      error: () => this.addToast('Failed to load chat history', 'error')
+    });
   }
 
   // Navigation / Actions
@@ -296,37 +277,17 @@ export class CustomerComponent {
     const { payeeName, accountNum, amount } = this.transferForm.value;
     const numericAmount = Number(amount);
 
-    if (this.balance() < numericAmount) {
-      this.addToast('Insufficient funds for this transfer request', 'error');
-      return;
-    }
-
-    const updatedBalance = this.balance() - numericAmount;
-    this.balance.set(updatedBalance);
-    
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('ws_client_balance', String(updatedBalance));
-      this.syncBalanceToUsersList(updatedBalance);
-    }
-
-    const newTx: ClientTransaction = {
-      id: `TX-${900 + this.transactions().length + 1}`,
-      name: `Transfer to ${payeeName}`,
-      category: 'Transfer',
-      amount: -numericAmount,
-      date: new Date(),
-      status: numericAmount >= 100000 ? 'Flagged' : 'Complete'
-    };
-
-    this.transactions.update(curr => [newTx, ...curr]);
-    this.live.touchSync();
-    this.closeTransferModal();
-
-    if (newTx.status === 'Flagged') {
-      this.addToast('Transfer placed. High-value transfer flagged for manager validation.', 'warning');
-    } else {
-      this.addToast(`Successfully transferred $${numericAmount.toLocaleString()} to ${payeeName}`, 'success');
-    }
+    this.customerService.transfer(payeeName, accountNum, numericAmount).subscribe({
+      next: (res) => {
+        this.addToast(res.message || 'Transfer completed successfully', 'success');
+        this.closeTransferModal();
+        this.refreshData();
+        this.live.touchSync();
+      },
+      error: (err) => {
+        this.addToast(err.error?.message || 'Transfer failed. Check balance and inputs.', 'error');
+      }
+    });
   }
 
   onGoalSubmit(): void {
@@ -338,35 +299,16 @@ export class CustomerComponent {
     const { goalName, amount } = this.goalForm.value;
     const numericAmount = Number(amount);
 
-    if (this.balance() < numericAmount) {
-      this.addToast('Insufficient funds to credit savings target', 'error');
-      return;
-    }
-
-    const updatedBalance = this.balance() - numericAmount;
-    this.balance.set(updatedBalance);
-    
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('ws_client_balance', String(updatedBalance));
-      this.syncBalanceToUsersList(updatedBalance);
-    }
-
-    this.goals.update(currGoals =>
-      currGoals.map(g => g.name === goalName ? { ...g, current: Math.min(g.target, g.current + numericAmount) } : g)
-    );
-
-    const newTx: ClientTransaction = {
-      id: `TX-${900 + this.transactions().length + 1}`,
-      name: `Savings Credit: ${goalName}`,
-      category: 'Savings',
-      amount: -numericAmount,
-      date: new Date(),
-      status: 'Complete'
-    };
-
-    this.transactions.update(curr => [newTx, ...curr]);
-    this.closeGoalModal();
-    this.addToast(`Credited $${numericAmount.toLocaleString()} to ${goalName}`, 'success');
+    this.customerService.creditGoal(goalName, numericAmount).subscribe({
+      next: (res) => {
+        this.addToast(res.message || 'Successfully credited savings goal', 'success');
+        this.closeGoalModal();
+        this.refreshData();
+      },
+      error: (err) => {
+        this.addToast(err.error?.message || 'Goal funding failed', 'error');
+      }
+    });
   }
 
   onCreateGoalSubmit(): void {
@@ -377,16 +319,16 @@ export class CustomerComponent {
 
     const { newGoalName, targetAmount, goalColor } = this.createGoalForm.value;
 
-    const newGoal: SavingsGoal = {
-      name: newGoalName,
-      current: 0,
-      target: Number(targetAmount),
-      color: goalColor
-    };
-
-    this.goals.update(curr => [...curr, newGoal]);
-    this.closeCreateGoalModal();
-    this.addToast(`Goal "${newGoalName}" has been successfully created!`, 'success');
+    this.customerService.createGoal(newGoalName, Number(targetAmount), goalColor).subscribe({
+      next: () => {
+        this.addToast(`Goal "${newGoalName}" has been successfully created!`, 'success');
+        this.closeCreateGoalModal();
+        this.refreshData();
+      },
+      error: (err) => {
+        this.addToast(err.error?.message || 'Failed to create goal', 'error');
+      }
+    });
   }
 
   onApplyLoan(): void {
@@ -396,35 +338,17 @@ export class CustomerComponent {
 
     const amount = this.loanForm.get('loanAmount')?.value;
     const term = this.loanForm.get('loanTerm')?.value;
+    const rate = this.loanForm.get('interestRate')?.value;
 
-    this.addToast(`Loan Request of $${amount.toLocaleString()} submitted. Verifying credit history...`, 'info');
-
-    setTimeout(() => {
-      if (amount > 250000 && this.userRole() !== 'Premium Client') {
-        this.addToast(`Request Flagged: Wealth Advisor review required for loans exceeding $250,000 for standard accounts.`, 'warning');
-      } else {
-        // Credit the loan to account balance
-        const updatedBalance = this.balance() + amount;
-        this.balance.set(updatedBalance);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('ws_client_balance', String(updatedBalance));
-          this.syncBalanceToUsersList(updatedBalance);
-        }
-
-        // Add Transaction
-        const newTx: ClientTransaction = {
-          id: `TX-${900 + this.transactions().length + 1}`,
-          name: `Loan Payout: Approved ${term}-Mo Term`,
-          category: 'Income',
-          amount: amount,
-          date: new Date(),
-          status: 'Complete'
-        };
-        this.transactions.update(curr => [newTx, ...curr]);
-
-        this.addToast(`Congratulations! Your loan request has been auto-approved and credited to your vault.`, 'success');
+    this.customerService.applyLoan(amount, term, rate).subscribe({
+      next: (res) => {
+        this.addToast(res.message || 'Loan request submitted successfully', 'success');
+        this.refreshData();
+      },
+      error: (err) => {
+        this.addToast(err.error?.message || 'Loan application failed', 'error');
       }
-    }, 1500);
+    });
   }
 
   onProfileSubmit(): void {
@@ -435,28 +359,16 @@ export class CustomerComponent {
 
     const { editName, editEmail } = this.profileForm.value;
     
-    // Sync to state
-    this.userName.set(editName);
-    this.userEmail.set(editEmail);
-
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('ws_user_name', editName);
-      localStorage.setItem('ws_user_email', editEmail);
-
-      // Sync into users list
-      const storedUsers = localStorage.getItem('ws_users_list');
-      if (storedUsers) {
-        try {
-          const allUsers = JSON.parse(storedUsers);
-          const updatedUsers = allUsers.map((u: any) => u.id === 'USR-002' || u.email.toLowerCase() === editEmail.toLowerCase() ? { ...u, name: editName, email: editEmail } : u);
-          localStorage.setItem('ws_users_list', JSON.stringify(updatedUsers));
-        } catch (e) {
-          console.error(e);
-        }
+    this.customerService.updateProfile(editName, editEmail).subscribe({
+      next: (profile) => {
+        this.userName.set(profile.name);
+        this.userEmail.set(profile.email);
+        this.addToast('Profile records updated successfully', 'success');
+      },
+      error: (err) => {
+        this.addToast(err.error?.message || 'Profile update failed', 'error');
       }
-    }
-
-    this.addToast('Profile records updated successfully', 'success');
+    });
   }
 
   // Advisor Live Chat Messaging
@@ -466,53 +378,25 @@ export class CustomerComponent {
     }
 
     const userText = this.chatForm.get('messageText')?.value;
+    
+    // Optimistically add client message locally
     const clientMsg: ChatMessage = {
       sender: 'client',
       text: userText,
       time: new Date()
     };
-
     this.chatMessages.update(curr => [...curr, clientMsg]);
     this.chatForm.reset();
 
-    // Trigger automated reply from Sarah after delay
-    setTimeout(() => {
-      let replyText = "Thank you for reaching out. I've noted your query regarding your accounts and will review your file shortly. Let's arrange a secure call if you need immediate assistance.";
-      
-      const lower = userText.toLowerCase();
-      if (lower.includes('loan') || lower.includes('mortgage') || lower.includes('credit')) {
-        replyText = `Regarding credit requests: I see you looked into our ${this.loanForm.get('interestRate')?.value}% loan simulation. For large portfolios, we can structure custom private credit options starting from 3.8% APR. Let me know if you would like me to draft an offer.`;
-      } else if (lower.includes('transfer') || lower.includes('wire') || lower.includes('send')) {
-        replyText = "Note that large outbound wire transfers (over $100,000) are flagged for security. I review and approve these periodically during market hours to secure your deposits.";
-      } else if (lower.includes('hi') || lower.includes('hello') || lower.includes('sarah')) {
-        replyText = "Hello! Yes, I'm here monitoring your portfolio alerts. Is there a specific trade or asset transfer you require support with today?";
+    this.customerService.sendChatMessage(userText).subscribe({
+      next: (reply) => {
+        this.chatMessages.update(curr => [...curr, reply]);
+        this.addToast("Sarah Jenkins dispatched a reply.", "info");
+      },
+      error: (err) => {
+        this.addToast(err.error?.message || 'Failed to receive advisor reply', 'error');
       }
-
-      const advisorMsg: ChatMessage = {
-        sender: 'advisor',
-        text: replyText,
-        time: new Date()
-      };
-
-      this.chatMessages.update(curr => [...curr, advisorMsg]);
-      this.addToast("Sarah Jenkins dispatched a reply.", "info");
-    }, 1200);
-  }
-
-  private syncBalanceToUsersList(newBalance: number): void {
-    if (typeof window !== 'undefined') {
-      const email = this.userEmail().toLowerCase();
-      const storedUsers = localStorage.getItem('ws_users_list');
-      if (storedUsers) {
-        try {
-          const allUsers = JSON.parse(storedUsers);
-          const updatedUsers = allUsers.map((u: any) => u.email.toLowerCase() === email ? { ...u, balance: newBalance } : u);
-          localStorage.setItem('ws_users_list', JSON.stringify(updatedUsers));
-        } catch (e) {
-          console.error('Failed to sync updated balance to ws_users_list', e);
-        }
-      }
-    }
+    });
   }
 
   // Toasts Manager

@@ -4,6 +4,7 @@ import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, AbstractContro
 import { Router, RouterLink } from '@angular/router';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
+import { AuthService } from '../services/auth.service';
 
 @Component({
   selector: 'app-signup',
@@ -16,6 +17,7 @@ import { takeUntil } from 'rxjs/operators';
 export class SignupComponent implements OnInit, OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
   private readonly destroy$ = new Subject<void>();
 
   // State signals
@@ -124,15 +126,21 @@ export class SignupComponent implements OnInit, OnDestroy {
     this.isLoading.set(true);
     this.signupError.set(null);
 
-    // Simulate backend user registration
-    setTimeout(() => {
-      this.signupSuccess.set(true);
-      this.isLoading.set(false);
-      
-      // Auto redirect to Login page after a short success display
-      setTimeout(() => {
-        this.router.navigate(['/login']);
-      }, 1500);
-    }, 1500);
+    const { fullName, email, password } = this.signupForm.value;
+
+    this.auth.signup(fullName, email, password).subscribe({
+      next: () => {
+        this.signupSuccess.set(true);
+        this.isLoading.set(false);
+        
+        setTimeout(() => {
+          this.router.navigate(['/login']);
+        }, 1500);
+      },
+      error: (err) => {
+        this.isLoading.set(false);
+        this.signupError.set(err.error?.message || 'Signup failed. Please try again.');
+      }
+    });
   }
 }

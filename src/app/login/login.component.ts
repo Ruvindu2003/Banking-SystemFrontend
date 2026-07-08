@@ -2,6 +2,7 @@ import { Component, ChangeDetectionStrategy, signal, inject } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../services/auth.service';
 
 @Component({
   selector: 'app-login',
@@ -14,6 +15,7 @@ import { Router, RouterLink } from '@angular/router';
 export class LoginComponent {
   private readonly fb = inject(FormBuilder);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
 
   // Signalling state
   showPassword = signal(false);
@@ -41,80 +43,27 @@ export class LoginComponent {
     this.isLoading.set(true);
     this.loginError.set(null);
 
-        // Simulate backend communication
-    setTimeout(() => {
-      const { email, password } = this.loginForm.value;
-      
-      let targetRoute = '/customer';
-      let userRole = 'Standard Client';
-      let userName = 'John Doe';
-      let userBalance = '12500';
-
-      // Check if user exists in the local storage users list (seeded/modified by admin)
-      let foundUser = null;
-      if (typeof window !== 'undefined') {
-        const storedUsers = localStorage.getItem('ws_users_list');
-        if (storedUsers) {
-          try {
-            const userList = JSON.parse(storedUsers);
-            foundUser = userList.find((u: any) => u.email.toLowerCase() === email.toLowerCase());
-          } catch (e) {
-            console.error('Error parsing ws_users_list', e);
-          }
-        }
-      }
-      
-      if (foundUser) {
-        userName = foundUser.name;
-        userRole = foundUser.role;
-        userBalance = String(foundUser.balance);
-        if (userRole === 'Super Admin') {
-          targetRoute = '/admin';
-        } else if (userRole === 'Wealth Manager') {
-          targetRoute = '/manager';
-        } else {
-          targetRoute = '/customer';
-        }
-      } else {
-        // Fallback checks
-        if (email === 'admin@wealthsync.com') {
-          targetRoute = '/admin';
-          userRole = 'Super Admin';
-          userName = 'Admin System Executive';
-        } else if (email === 'manager@wealthsync.com') {
-          targetRoute = '/manager';
-          userRole = 'Wealth Manager';
-          userName = 'Sarah Jenkins';
-        } else if (email === 'client@wealthsync.com' || email === 'demo@wealthsync.com') {
-          targetRoute = '/customer';
-          userRole = 'Premium Client';
-          userName = 'Alice Smith';
-          userBalance = '425000';
-        } else {
-          targetRoute = '/customer';
-          userRole = 'Standard Client';
-          const rawName = email.split('@')[0];
-          userName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
-        }
-      }
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('ws_user_email', email);
-        localStorage.setItem('ws_user_role', userRole);
-        localStorage.setItem('ws_user_name', userName);
+    const { email, password } = this.loginForm.value;
+    
+    this.auth.login(email, password).subscribe({
+      next: (session) => {
+        this.loginSuccess.set(true);
+        this.isLoading.set(false);
         
-        // Also seed initial balance for the client if they are a client
-        if (targetRoute === '/customer') {
-          localStorage.setItem('ws_client_balance', userBalance);
-        }
+        setTimeout(() => {
+          let targetRoute = '/customer';
+          if (session.role === 'Super Admin') {
+            targetRoute = '/admin';
+          } else if (session.role === 'Wealth Manager') {
+            targetRoute = '/manager';
+          }
+          this.router.navigate([targetRoute]);
+        }, 1500);
+      },
+      error: (err) => {
+        this.isLoading.set(false);
+        this.loginError.set(err.error?.message || 'Login failed. Invalid credentials.');
       }
-
-      this.loginSuccess.set(true);
-      this.isLoading.set(false);
-      
-      setTimeout(() => {
-        this.router.navigate([targetRoute]);
-      }, 1500);
-    }, 1200);
+    });
   }
 }

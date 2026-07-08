@@ -1,28 +1,10 @@
-import { Component, ChangeDetectionStrategy, signal, computed, effect, inject } from '@angular/core';
+import { Component, ChangeDetectionStrategy, signal, computed, effect, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ThemeService } from '../services/theme.service';
 import { LiveStatusBarComponent } from '../shared/live-status-bar/live-status-bar.component';
-
-interface MockUser {
-  id: string;
-  name: string;
-  email: string;
-  balance: number;
-  status: 'Active' | 'Suspended' | 'Flagged';
-  role: string;
-}
-
-interface MockTransaction {
-  id: string;
-  userId: string;
-  userName: string;
-  type: 'Deposit' | 'Withdrawal' | 'Transfer';
-  amount: number;
-  status: 'Complete' | 'Failed' | 'Blocked' | 'Pending';
-  timestamp: Date;
-}
+import { AdminService, MockUser, MockTransaction } from '../services/admin.service';
 
 @Component({
   selector: 'app-admin',
@@ -32,8 +14,9 @@ interface MockTransaction {
   styleUrls: ['./admin.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class AdminComponent {
+export class AdminComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
+  private readonly adminService = inject(AdminService);
   protected readonly theme = inject(ThemeService);
 
   currentTheme = this.theme.currentTheme;
@@ -52,24 +35,12 @@ export class AdminComponent {
   flagHighTransactions = signal(true);
 
   // User Management
-  users = signal<MockUser[]>([
-    { id: 'USR-001', name: 'John Doe', email: 'john.doe@wealthsync.com', balance: 2459203.18, status: 'Active', role: 'Super Admin' },
-    { id: 'USR-002', name: 'Alice Smith', email: 'alice.smith@wealthsync.com', balance: 425000.00, status: 'Active', role: 'Premium Client' },
-    { id: 'USR-003', name: 'Bob Jones', email: 'bob.jones@wealthsync.com', balance: 12500.00, status: 'Suspended', role: 'Standard Client' },
-    { id: 'USR-004', name: 'Sarah Jenkins', email: 'sarah.jenkins@wealthsync.com', balance: 5670000.00, status: 'Active', role: 'Wealth Manager' },
-    { id: 'USR-005', name: 'Charlie Brown', email: 'charlie.brown@wealthsync.com', balance: 3200.00, status: 'Flagged', role: 'Standard Client' }
-  ]);
-
+  users = signal<MockUser[]>([]);
   searchQuery = signal('');
   statusFilter = signal<string>('all');
 
   // Transactions Log
-  transactions = signal<MockTransaction[]>([
-    { id: 'TXN-101', userId: 'USR-001', userName: 'John Doe', type: 'Deposit', amount: 50000.00, status: 'Complete', timestamp: new Date(Date.now() - 3600000 * 2) },
-    { id: 'TXN-102', userId: 'USR-004', userName: 'Sarah Jenkins', type: 'Transfer', amount: 15000.00, status: 'Complete', timestamp: new Date(Date.now() - 3600000 * 5) },
-    { id: 'TXN-103', userId: 'USR-003', userName: 'Bob Jones', type: 'Withdrawal', amount: 1200.00, status: 'Complete', timestamp: new Date(Date.now() - 3600000 * 12) },
-    { id: 'TXN-104', userId: 'USR-005', userName: 'Charlie Brown', type: 'Transfer', amount: 120000.00, status: 'Blocked', timestamp: new Date(Date.now() - 3600000 * 24) }
-  ]);
+  transactions = signal<MockTransaction[]>([]);
 
   // Simulation Form
   simForm: FormGroup = this.fb.group({
@@ -150,21 +121,9 @@ export class AdminComponent {
 
       const savedLogs = localStorage.getItem('ws_admin_show_logs');
       if (savedLogs) this.showLogs.set(savedLogs === 'true');
-
-      // Load/Seed Users List
-      const savedUsersList = localStorage.getItem('ws_users_list');
-      if (savedUsersList) {
-        try {
-          this.users.set(JSON.parse(savedUsersList));
-        } catch (e) {
-          console.error('Failed to parse ws_users_list', e);
-        }
-      } else {
-        localStorage.setItem('ws_users_list', JSON.stringify(this.users()));
-      }
     }
 
-    // Effect to auto-save configs & users list
+    // Effect to auto-save configs
     effect(() => {
       if (typeof window !== 'undefined') {
         localStorage.setItem('ws_admin_show_stats', String(this.showStats()));
@@ -172,8 +131,23 @@ export class AdminComponent {
         localStorage.setItem('ws_admin_show_users', String(this.showUsers()));
         localStorage.setItem('ws_admin_show_simulator', String(this.showSimulator()));
         localStorage.setItem('ws_admin_show_logs', String(this.showLogs()));
-        localStorage.setItem('ws_users_list', JSON.stringify(this.users()));
       }
+    });
+  }
+
+  ngOnInit(): void {
+    this.refreshData();
+  }
+
+  refreshData(): void {
+    this.adminService.getUsers().subscribe({
+      next: (users) => this.users.set(users),
+      error: () => this.addToast('Failed to load user list', 'error')
+    });
+
+    this.adminService.getSystemTransactions().subscribe({
+      next: (txs) => this.transactions.set(txs),
+      error: () => this.addToast('Failed to load transaction logs', 'error')
     });
   }
 
@@ -210,36 +184,33 @@ export class AdminComponent {
 
   // Actions
   changeUserStatus(userId: string, newStatus: 'Active' | 'Suspended' | 'Flagged'): void {
-    this.users.update(current => 
-      current.map(u => u.id === userId ? { ...u, status: newStatus } : u)
-    );
-    this.addToast(`User ${userId} status set to ${newStatus}`, 'warning');
-    
-    // Add audit log
-    this.addAuditLog(userId, 'System Admin', 'Status Update', 0, `Changed user status to ${newStatus}`);
+    this.adminService.updateUserStatus(userId, newStatus).subscribe({
+      next: () => {
+        this.addToast(`User ${userId} status set to ${newStatus}`, 'warning');
+        this.refreshData();
+      },
+      error: (err) => this.addToast(err.error?.message || 'Failed to update user status', 'error')
+    });
   }
 
   adjustBalance(userId: string, changeAmount: number): void {
-    const user = this.users().find(u => u.id === userId);
-    if (!user) return;
-    
-    const newBalance = Math.max(0, user.balance + changeAmount);
-    this.users.update(current =>
-      current.map(u => u.id === userId ? { ...u, balance: newBalance } : u)
-    );
-    this.addToast(`Balance of ${user.name} adjusted by $${changeAmount.toLocaleString()}`, 'success');
-    this.addAuditLog(userId, user.name, changeAmount >= 0 ? 'Deposit' : 'Withdrawal', Math.abs(changeAmount), 'Manual balance adjustments by Admin');
+    this.adminService.adjustBalance(userId, changeAmount).subscribe({
+      next: () => {
+        this.addToast(`Balance adjusted successfully by $${changeAmount.toLocaleString()}`, 'success');
+        this.refreshData();
+      },
+      error: (err) => this.addToast(err.error?.message || 'Failed to adjust balance', 'error')
+    });
   }
 
   deleteUser(userId: string): void {
-    const user = this.users().find(u => u.id === userId);
-    if (!user) return;
-
-    this.users.update(current => current.filter(u => u.id !== userId));
-    this.addToast(`Account for ${user.name} deleted successfully`, 'error');
-    
-    // Add audit log
-    this.addAuditLog(userId, user.name, 'Withdrawal', user.balance, `Account deleted, final balance liquidated: $${user.balance.toFixed(2)}`);
+    this.adminService.deleteUser(userId).subscribe({
+      next: () => {
+        this.addToast(`User account deleted successfully`, 'error');
+        this.refreshData();
+      },
+      error: (err) => this.addToast(err.error?.message || 'Failed to delete user account', 'error')
+    });
   }
 
   openAddUserModal(): void {
@@ -262,28 +233,22 @@ export class AdminComponent {
     }
 
     const { name, email, role, balance, status } = this.userForm.value;
-    const isManager = role.includes('Manager');
-    const newId = isManager ? `MGR-0${this.users().length + 1}` : `USR-0${this.users().length + 1}`;
-    
-    const newUser: MockUser = {
-      id: newId,
+    const newUser = {
       name,
       email,
       role,
-      balance: isManager ? 0 : Number(balance),
+      balance: Number(balance),
       status
     };
 
-    this.users.update(current => [...current, newUser]);
-    this.closeAddUserModal();
-
-    if (isManager) {
-      this.addToast(`New wealth manager ${name} registered successfully`, 'success');
-      this.addAuditLog(newId, name, 'Status Update', 0, `Wealth manager registered successfully`);
-    } else {
-      this.addToast(`New client ${name} registered successfully`, 'success');
-      this.addAuditLog(newId, name, 'Deposit', Number(balance), `Account registered with initial deposit: $${Number(balance).toLocaleString()}`);
-    }
+    this.adminService.createUser(newUser).subscribe({
+      next: (user) => {
+        this.addToast(`User ${user.name} registered successfully`, 'success');
+        this.closeAddUserModal();
+        this.refreshData();
+      },
+      error: (err) => this.addToast(err.error?.message || 'Failed to register user', 'error')
+    });
   }
 
   // Simulate Transactions
@@ -294,84 +259,16 @@ export class AdminComponent {
     }
 
     const { userId, type, amount } = this.simForm.value;
-    const userIndex = this.users().findIndex(u => u.id === userId);
-    
-    if (userIndex === -1) {
-      this.addToast('Invalid user selected for simulation', 'error');
-      return;
-    }
-
-    const user = this.users()[userIndex];
     const numericAmount = Number(amount);
     
-    // Transaction checks
-    let status: 'Complete' | 'Failed' | 'Blocked' = 'Complete';
-    let message = '';
-    let toastType: 'success' | 'error' | 'warning' = 'success';
-
-    if (this.maintenanceMode()) {
-      status = 'Failed';
-      message = 'System in maintenance mode. Transaction cancelled.';
-      toastType = 'error';
-    } else if (type === 'Withdrawal' && user.balance < numericAmount) {
-      status = 'Failed';
-      message = `Insufficient funds. Available: $${user.balance.toLocaleString()}`;
-      toastType = 'error';
-    } else if (user.status === 'Suspended') {
-      status = 'Blocked';
-      message = 'Account suspended. Transactions blocked.';
-      toastType = 'error';
-    } else if (this.flagHighTransactions() && numericAmount >= 100000) {
-      status = 'Blocked';
-      message = 'Transaction flagged by high-volume security rules.';
-      toastType = 'warning';
-      
-      // Auto flag user
-      this.users.update(curr => 
-        curr.map(u => u.id === userId ? { ...u, status: 'Flagged' } : u)
-      );
-    }
-
-    // Process balance update if complete
-    if (status === 'Complete') {
-      const balanceChange = type === 'Deposit' ? numericAmount : -numericAmount;
-      this.users.update(curr => 
-        curr.map(u => u.id === userId ? { ...u, balance: Math.max(0, u.balance + balanceChange) } : u)
-      );
-      message = `${type} of $${numericAmount.toLocaleString()} complete for ${user.name}.`;
-    }
-
-    // Add to transaction logs
-    const newTxn: MockTransaction = {
-      id: `TXN-${100 + this.transactions().length + 1}`,
-      userId,
-      userName: user.name,
-      type,
-      amount: numericAmount,
-      status,
-      timestamp: new Date()
-    };
-
-    this.transactions.update(current => [newTxn, ...current]);
-    this.addToast(message || `${type} processed: ${status}`, toastType);
-    
-    // Reset inputs
-    this.simForm.get('amount')?.reset();
-  }
-
-  // Helper additions
-  private addAuditLog(userId: string, userName: string, type: 'Deposit' | 'Withdrawal' | 'Transfer' | 'Status Update', amount: number, details: string): void {
-    // Audit logs are stored in transaction log for simplicity in the mock dashboard
-    const newTxn: MockTransaction = {
-      id: `AUD-${Math.floor(Math.random() * 900) + 100}`,
-      userId,
-      userName,
-      type: type === 'Status Update' ? 'Transfer' : type as any,
-      amount,
-      status: 'Complete',
-      timestamp: new Date()
-    };
-    this.transactions.update(current => [newTxn, ...current]);
+    this.adminService.simulateTransaction(userId, type, numericAmount).subscribe({
+      next: (res) => {
+        this.addToast(res.message || 'Transaction simulation successful', 'success');
+        this.simForm.get('amount')?.reset();
+        this.refreshData();
+      },
+      error: (err) => this.addToast(err.error?.message || 'Transaction simulation failed', 'error')
+    });
   }
 
   // Toasts Manager
