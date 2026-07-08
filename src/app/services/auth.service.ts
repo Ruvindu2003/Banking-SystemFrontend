@@ -2,13 +2,7 @@ import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
-
-export interface UserSession {
-  email: string;
-  role: string;
-  name: string;
-  token?: string;
-}
+import { UserSession } from '../models/auth.model';
 
 @Injectable({
   providedIn: 'root'

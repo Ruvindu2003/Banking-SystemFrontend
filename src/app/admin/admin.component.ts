@@ -4,7 +4,8 @@ import { FormsModule, FormBuilder, FormGroup, Validators, ReactiveFormsModule } 
 import { RouterLink } from '@angular/router';
 import { ThemeService } from '../services/theme.service';
 import { LiveStatusBarComponent } from '../shared/live-status-bar/live-status-bar.component';
-import { AdminService, MockUser, MockTransaction } from '../services/admin.service';
+import { AdminService } from '../services/admin.service';
+import { MockUser, MockTransaction } from '../models/admin.model';
 
 @Component({
   selector: 'app-admin',

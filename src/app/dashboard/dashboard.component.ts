@@ -2,7 +2,8 @@ import { Component, ChangeDetectionStrategy, signal, computed, inject, OnInit } 
 import { CommonModule } from '@angular/common';
 import { FormsModule, FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { CustomerService, SavingsGoal, ClientTransaction } from '../services/customer.service';
+import { CustomerService } from '../services/customer.service';
+import { SavingsGoal, ClientTransaction } from '../models/customer.model';
 
 @Component({
   selector: 'app-dashboard',

@@ -5,7 +5,8 @@ import { Router, RouterLink } from '@angular/router';
 import { ThemeService } from '../services/theme.service';
 import { LiveStatusService } from '../services/live-status.service';
 import { LiveStatusBarComponent } from '../shared/live-status-bar/live-status-bar.component';
-import { CustomerService, SavingsGoal, ClientTransaction, ChatMessage } from '../services/customer.service';
+import { CustomerService } from '../services/customer.service';
+import { SavingsGoal, ClientTransaction, ChatMessage } from '../models/customer.model';
 
 @Component({
   selector: 'app-customer',

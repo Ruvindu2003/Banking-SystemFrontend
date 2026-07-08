@@ -4,7 +4,8 @@ import { FormsModule, FormBuilder, FormGroup, Validators, ReactiveFormsModule } 
 import { Router, RouterLink } from '@angular/router';
 import { ThemeService } from '../services/theme.service';
 import { LiveStatusBarComponent } from '../shared/live-status-bar/live-status-bar.component';
-import { ManagerService, ManagedClient, PendingApproval } from '../services/manager.service';
+import { ManagerService } from '../services/manager.service';
+import { ManagedClient, PendingApproval } from '../models/manager.model';
 
 @Component({
   selector: 'app-manager',
